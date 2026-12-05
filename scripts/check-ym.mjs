@@ -3587,8 +3587,12 @@ const pyBody = (code, sig) => {
       r.includes("if(!SESSION){mediaForget();$('app').innerHTML=authWall();return;}")
       && r.indexOf('if(!SESSION)') < r.indexOf('navItems'));
     const w = c.slice(c.indexOf('function authWall'), c.indexOf('function authNewPw'));
-    check(s, '登录表单只有一份、长在墙上；authSheet 里不再有匿名分支（同一道门不许两份定义）',
-      count(s, /id="au_email"/g) === 1 && count(s, /id="au_pw"/g) === 1
+    /* 12-05：墙上多了一种模式（回访老用户的「继续」表单），和普通登录共用同一组字段 id。
+       这条断言要守的本意没变 ——「登录表单全部长在墙上，别处一份都没有」—— 所以改成：
+       全文件每一个 au_email/au_pw 都在 authWall 里。 */
+    check(s, '登录表单全部长在墙上；authSheet 里没有匿名分支（同一道门不许两份定义）',
+      count(c, /id="au_email"/g) === count(w, /id="au_email"/g) && count(w, /id="au_email"/g) >= 1
+      && count(c, /id="au_pw"/g) === count(w, /id="au_pw"/g)
       && w.includes('id="au_email"') && w.includes("S.authTab==='forgot'")
       && w.includes('doSignUp()') && w.includes('../member/')
       && !c.slice(c.indexOf('function authSheet'), c.indexOf('function authWall')).includes('id="au_email"'));
@@ -4766,31 +4770,50 @@ const pyBody = (code, sig) => {
 {
   const o = read('ym/organizer/index.html');
   console.log('ym — 旧数据认领 (DB rebuild aftercare)');
-  /* 12-05 改：认领从「只许空账号整份接收」改成「按活动 id 合并」—— 一个人多台设备，第一台
-     认领后账号就非空了，旧规则把其余设备的数据永久锁在隔离区。新的不变量：只带进账号里
-     没有的活动，已有的一场都不覆盖；横幅和确认框都列出活动名，人认得出才点。 */
-  check(o, '认领 = 按 id 合并：只带进账号里没有的活动，已有的不覆盖；横幅/确认框列出活动名',
-    o.includes('function orphanFresh') && /!e\.demo&&!have\[e\.id\]/.test(o)
+  /* 12-05 第三版：认领 = 合并计划。fresh（账号里没有的整场带进）+ fill（同一场两边都有，
+     设备上有账号里缺的 → 只补空）。不变量：已有内容一律不覆盖；计划对着当前账号算，
+     做完自动变空；来源可退回已认领留底，第一次被跳过的「更完整版本」以后还能补。 */
+  check(o, '认领 = 合并计划：fresh 整场带进 + fill 只补空；对着当前账号算，做完横幅自己消失',
+    o.includes('function orphanPlan') && o.includes('function gapFill')
+    && /if\(!cur\)\{fresh\.push\(e\);return;\}/.test(o)
+    && /gapFill\(JSON\.parse\(JSON\.stringify\(cur\)\),e\)/.test(o)
     && /STORE\.events=\(STORE\.events\|\|\[\]\)\.concat\(fresh\)/.test(o)
-    && /STORE\.library=mergeLibrary\(STORE\.library,o\.data\.library\|\|null\)/.test(o)
-    && /fresh\.slice\(0,5\)\.map\(e=>esc\(e\.name/.test(o));
+    && /STORE\.library=mergeLibrary\(STORE\.library,pl\.src\.data\.library\|\|null\)/.test(o));
+  check(o, 'gapFill 不覆盖：空的才填、数组并集、文字只在「包含且更长」时换',
+    /if\(empty\(a\)\)\{cur\[k\]=b;n\+\+;return;\}/.test(o)
+    && /if\(!have\[kk\]\)\{a\.push\(x\)/.test(o)
+    && /b\.length>a\.length&&b\.indexOf\(a\)>=0/.test(o));
+  check(o, '来源退回已认领留底（jjym_orphan → jjym_orphan_claimed）',
+    /for\(const k of \['jjym_orphan','jjym_orphan_claimed'\]\)/.test(o));
   check(o, '认领要人按着场数确认（ask），完成后过户 owner key',
     /orphanClaim[\s\S]{0,900}ask\(\{title:/.test(o)
     && /orphanClaim[\s\S]{0,1600}setItem\('jjym_owner',SESSION\.user\.id\)/.test(o));
   /* 2026-12-05 实测丢过数据：认领的 STORE 里带着旧库的共编标记 _host（旧 uid），推不上云，
      25 秒后被 cloudRefresh 当「权限已收回的副本」扫掉并落盘。两道保险缺一不可。 */
   check(o, '认领先剥掉所有 _host + 盖 mtime（否则推不上被扫掉 / 只推上当前那一场）',
-    /fresh\.forEach\(e=>\{delete e\._host;e\.mtime=now;\}\)/.test(o));
-  check(o, '认领顺手重挂官网文字卡：带回的活动开着「公开到官网」就 syncEventPost',
-    /fresh\.forEach\(e=>\{if\(e\.publicOn\)syncEventPost\(e,false\);\}\)/.test(o));
+    /fresh\.forEach\(e=>\{delete e\._host;e\.mtime=now;\}\)/.test(o)
+    && /pl\.fill\.forEach\(f=>\{gapFill\(f\.cur,f\.dev\);f\.cur\.mtime=now;\}\)/.test(o));
+  check(o, '认领顺手重挂官网文字卡：带回/补全的活动开着「公开到官网」就 syncEventPost',
+    /fresh\.concat\(pl\.fill\.map\(f=>f\.cur\)\)\.forEach\(e=>\{if\(e\.publicOn\)syncEventPost\(e,false\);\}\)/.test(o));
   check(o, '认领不删原件：隔离区改名 jjym_orphan_claimed 留底，存不下就原样保留',
-    /setItem\('jjym_orphan_claimed',raw\)/.test(o)
+    /setItem\('jjym_orphan_claimed',pl\.src\.raw\)/.test(o)
     && /if\(kept\)try\{localStorage\.removeItem\('jjym_orphan'\)/.test(o));
   check(o, '横幅挂在工作台顶部；换人闸 ownerGate 本体未被触碰（旧 pin 盯着）',
     o.includes('${orphanBanner()}'));
   // 重建公告（owner 2026-12-05 的 pop-up 方案）：两面登录墙都要说清「为什么登不上、怎么办」
-  check(o, '主办登录墙挂着升级公告：老邮箱重新注册 + 认领提示',
-    /老账号需要用原来的邮箱重新注册一次[\s\S]{0,200}「认领」回来/.test(o));
+  /* owner 12-05：老用户点一下直接到登录界面；新用户点了没反应。判据 = 这台浏览器里还躺着
+     旧库的会话钥匙（有邮箱）。只读做显示，进门成功（同一邮箱）就删掉。 */
+  check(o, '回访老用户：按旧库会话钥匙识别，只读；同一邮箱进门后删钥匙',
+    o.includes("const OLD_AUTH_KEY='sb-ugkopxmeqsbtjeimultz-auth-token'")
+    && o.includes('function oldUser') && o.includes('function oldUserDone')
+    && /ou\.email\.toLowerCase\(\)===String\(email/.test(o));
+  check(o, '老用户卡片可点（goBack → 回访表单）；新用户只是一段不可点的文字',
+    /ou\?`<button class="hintbar" onclick="goBack\(\)"/.test(o)
+    && /:`<div class="note9"[^`]*以前注册过的主办方/.test(o)
+    && o.includes('else if(S.authBack&&oldUser())'));
+  check(o, '「继续」先登录、对不上再开通；开通说已存在 = 密码不对，指去忘记密码',
+    /async function doReturn[\s\S]{0,900}signInWithPassword[\s\S]{0,900}invalid_credentials[\s\S]{0,400}sb\.auth\.signUp/.test(o)
+    && o.includes('已经重新开通过了，但密码不对'));
   const mw = read('ym/member/index.html');
   check(mw, '成员登录卡挂着升级公告：找主办拿新邀请码，编号服务记录自动接回',
     mw.includes('老账号需要重新注册') && mw.includes('新的邀请码')

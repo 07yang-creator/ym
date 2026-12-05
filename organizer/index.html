@@ -2558,6 +2558,57 @@ function authSheet(){
 /* 🔒 登录墙 —— 无会话时整页只有它（owner 2026-08-03：任何人点「主办登录」都看到了工作台）。
    「演示模式」不再存在（示例数据也在同一天整体退役 —— 它唯一的读者就是这个匿名态）。
    四种态：组件没加载 / 会话还没读出来（已登录的主办不该看到登录框闪一下）/ 忘记密码 / 登录。 */
+/* ---------- 回访老用户（12-05 数据库重建；owner：「老用户点一下就直接到登录界面，不用再找」）----------
+   旧库（ugkop…）的会话钥匙还躺在登过旧系统的浏览器里 —— 里面有邮箱。重建后的客户端用的是
+   另一把钥匙（sb-kwbt…），从不碰它，所以它是「这台浏览器的主人是老用户」最准的信号。
+   **只读来做显示**：不发请求，不拿它登录（它对应的库已经不存在了）。新用户没有这把钥匙 ——
+   提示就是一段不可点的文字，点了没有任何反应（owner 原话：新用户点这个得不到任何反馈）。 */
+const OLD_AUTH_KEY='sb-ugkopxmeqsbtjeimultz-auth-token';
+function oldUser(){
+  try{
+    const s=JSON.parse(localStorage.getItem(OLD_AUTH_KEY)||'null');
+    const email=String(s&&s.user&&s.user.email||'').trim();
+    if(!email)return null;
+    let n=0;
+    try{const d=JSON.parse(localStorage.getItem('jjym_orphan')||localStorage.getItem(LS_KEY)||'null');
+        n=d&&Array.isArray(d.events)?d.events.filter(e=>e&&!e.demo).length:0;}catch(e){}
+    return {email,n};
+  }catch(e){return null;}
+}
+// 同一个人在新系统里进门成功了 → 这把旧钥匙完成了使命，删掉，卡片从此不再出现。
+// 只认**同一个邮箱**：共用设备上别人登录，不该抹掉原主人的「欢迎回来」。
+function oldUserDone(email){
+  try{const ou=oldUser();
+    if(ou&&ou.email.toLowerCase()===String(email||'').trim().toLowerCase())
+      localStorage.removeItem(OLD_AUTH_KEY);}catch(e){}
+}
+function goBack(){S.authBack=1;S.authTab='';render();const p=$('au_pw');if(p)p.focus();}
+/* 「继续」一个按钮做对的事：先试登录（在别的设备上已经重新开通过的人）；邮箱密码对不上，
+   再试开通（还没重新开通的人）。两种人都不用自己判断该点哪个按钮。
+   开通也说「已经开通过」= 账号在、密码不对 → 指去「忘记密码」。 */
+async function doReturn(){
+  if(_authBusy||!sb)return;
+  const email=($('au_email').value||'').trim(),pw=$('au_pw').value||'';
+  if(!email||pw.length<6){toast('请输入邮箱和至少 6 位密码');return;}
+  _authBusy=true;S.authEmail=email;
+  try{clearPendingCode();}catch(e){}   // 回访不带码：别捡到共用设备上上一个人留下的码
+  toast('正在核对…');
+  try{
+    const a=await sb.auth.signInWithPassword({email,password:pw});
+    if(!a.error){oldUserDone(email);S.auth=false;S.authBack=0;render();toast('欢迎回来 —— 正在载入你的数据…');return;}
+    const m=a.error.message||'';
+    if(/not confirmed/i.test(m)){toast('邮箱还没确认：请先点确认邮件里的链接，再回来点「继续」');return;}
+    if(!(a.error.code==='invalid_credentials'||/invalid login credentials/i.test(m))){toast('登录失败：'+m);return;}
+    const u=await sb.auth.signUp({email,password:pw,options:{emailRedirectTo:RESET_REDIRECT}});
+    const dup=(u.error&&/already registered|already been registered/i.test(u.error.message||''))
+      ||(!u.error&&u.data&&u.data.user&&Array.isArray(u.data.user.identities)&&u.data.user.identities.length===0);
+    if(dup){toast('这个邮箱已经重新开通过了，但密码不对 —— 点下面「忘记密码了」重设一下');return;}
+    if(u.error){toast('开通失败：'+u.error.message);return;}
+    if(u.data&&u.data.session){oldUserDone(email);S.auth=false;S.authBack=0;render();
+      toast('开通成功 —— 正在载入你的数据…');return;}
+    toast('确认邮件已发出：点信里的链接后回到这一页，用同样的邮箱和密码再点「继续」');
+  }finally{_authBusy=false;}
+}
 function authWall(){
   let inner='';
   if(!sb)inner=`<div class="lbl">登录组件加载失败</div>
@@ -2575,11 +2626,26 @@ function authWall(){
       <button class="btn" style="width:100%" ${_authBusy?'disabled':''} onclick="doForgot()">${_authBusy?'发送中…':'发送重设邮件'}</button>
       <div style="text-align:center;margin-top:12px">
         <span class="bk" style="color:var(--brass);cursor:pointer" onclick="S.authTab='';render()">← 回登录</span></div>`;
+  else if(S.authBack&&oldUser())
+    inner=`<div class="lbl" style="margin-bottom:6px">欢迎回来</div>
+      <p class="note9" style="margin:0 0 10px;line-height:1.9">系统升级后，账号要用同一个邮箱重新开通一次。
+        输入密码点「继续」就好 —— 已经在别的设备上开通过的会直接登录；还没有的，这一步就是开通
+        （可以沿用以前的密码）。进门后，这台设备上的旧活动会提示你一键取回。</p>
+      <input id="au_email" type="email" placeholder="邮箱" style="margin-bottom:8px"
+        value="${esc(S.authEmail||oldUser().email)}" oninput="S.authEmail=this.value">
+      <input id="au_pw" type="password" placeholder="密码（至少 6 位）" style="margin-bottom:10px"
+        onkeydown="if(event.key==='Enter')doReturn()">
+      <button class="btn" style="width:100%" ${_authBusy?'disabled':''} onclick="doReturn()">${_authBusy?'核对中…':'继续'}</button>
+      <div style="text-align:center;margin-top:12px;display:flex;gap:16px;justify-content:center">
+        <span class="bk" style="color:var(--brass);cursor:pointer" onclick="S.authTab='forgot';render()">忘记密码了</span>
+        <span class="bk" style="color:var(--brass);cursor:pointer" onclick="S.authBack=0;render()">用别的账号登录</span></div>`;
   else
-    inner=`<div class="hintbar" style="margin-bottom:12px;text-align:left">系统数据库于 2026 年 12 月升级，
-      <b>老账号需要用原来的邮箱重新注册一次</b>（点下方「我是新用户，注册主办方账号」，
-      邀请码没有就留空、等管理员开通）。注册登录后，工作台会提示把这台设备上的
-      旧活动数据「认领」回来 —— 点一下就全部恢复。</div>
+    inner=`${(()=>{const ou=oldUser();
+      return ou?`<button class="hintbar" onclick="goBack()" style="margin-bottom:12px;text-align:left;width:100%;cursor:pointer;display:block">
+        <b>欢迎回来 · ${esc(ou.email)}</b><br>系统数据库 12 月升级了，你的账号要用同一个邮箱重新开通一次。
+        <b>点这里一步完成</b>${ou.n?` —— 这台设备上的 ${ou.n} 场活动，进门后一键取回`:''} →</button>`
+      :`<div class="note9" style="margin-bottom:12px;line-height:1.8">系统数据库于 2026 年 12 月升级 ——
+        以前注册过的主办方，请用原来的邮箱重新注册一次。</div>`;})()}
       <div class="lbl" style="margin-bottom:10px">登录主办台</div>
       <input id="au_email" type="email" placeholder="邮箱" style="margin-bottom:8px"
         value="${esc(S.authEmail||'')}" oninput="S.authEmail=this.value">
@@ -2661,6 +2727,7 @@ function doSignIn(){
   sb.auth.signInWithPassword({email,password:pw}).then(({error})=>{
     _authBusy=false;
     if(error){toast('登录失败：'+error.message);return;}
+    oldUserDone(email);
     S.auth=false;render();toast('已登录，正在检查开通状态…');
   });
 }
@@ -8078,49 +8145,85 @@ function goDesk(){S.view='desk';S.peek=null;render();}
    看着场数点「认领」才发生（AI 只提议、人确认，同一条纪律）。认领 = 隔离区那份整体
    过户给当前账号并推上云，随后清隔离区。账号里已有任何活动就永不出现 —— 那时的合并
    属于换人闸要防的事，不是这条门该做的。 */
-function orphanInfo(){
-  try{
-    const raw=localStorage.getItem('jjym_orphan');
-    if(!raw)return null;
-    const d=JSON.parse(raw);
-    if(!d||!Array.isArray(d.events))return null;
-    return {n:d.events.length,lib:((d.library||{}).resources||[]).length,data:d};
-  }catch(e){return null;}
+/* ---------- 认领计划（12-05 第三版）----------
+   来源：隔离区 jjym_orphan；没有的话退回已认领留底 jjym_orphan_claimed（这样第一次认领时
+   被跳过的「同 id 但设备上更完整」的活动，以后还能补进来）。
+   两类：① fresh = 账号里没有的活动 → 整场带进；② fill = 同一场两边都有，设备上的有账号里
+   缺的内容 → 只「补空」。计划永远对着**当前**账号算：补完/带完，计划自动变空，横幅自己消失。 */
+function orphanSrc(){
+  for(const k of ['jjym_orphan','jjym_orphan_claimed']){
+    try{const raw=localStorage.getItem(k);if(!raw)continue;
+      const d=JSON.parse(raw);
+      if(d&&Array.isArray(d.events))return {key:k,raw,data:d};}catch(e){}
+  }
+  return null;
 }
-/* 本机隔离区里、当前账号还没有的那几场（按活动 id 比）。认领 = 只带进「新的」，账号里
-   已有的一场都不覆盖 —— 一个人多台设备，就是这样各认各的、合到一起（12-05：第一台设备
-   认领后账号就非空了，旧版横幅从此不再出现，手机/另一台电脑上的数据被锁死在隔离区）。 */
-function orphanFresh(o){
-  const have={};(STORE.events||[]).forEach(e=>{if(e&&e.id)have[e.id]=1;});
-  return (o.data.events||[]).filter(e=>e&&e.id&&!e.demo&&!have[e.id]);
+/* 同一场活动两边都有：只补空，不覆盖。
+   · 账号里是空的字段 → 拿设备上的；
+   · 数组 → 按条目并集（有 id 按 id，没有就按内容），两边都有的保留账号里的；
+   · 文字 → 设备上的完整包含账号里的、而且更长（= 在它后面接着写过）才换；
+   · 其余两边都有值的，一律保留账号里的。
+   任何一边的信息都不会因此消失；被删过又补回来的条目可以再删，丢掉的找不回来。 */
+function gapFill(cur,dev){
+  let n=0;
+  const empty=v=>v===undefined||v===null||v===''||(Array.isArray(v)&&!v.length)
+    ||(typeof v==='object'&&!Array.isArray(v)&&!Object.keys(v).length);
+  const key=x=>x&&typeof x==='object'&&x.id?'#'+x.id:JSON.stringify(x);
+  Object.keys(dev||{}).forEach(k=>{
+    if(k==='_host'||k==='mtime'||k==='id')return;
+    const a=cur[k],b=dev[k];
+    if(empty(b))return;
+    if(empty(a)){cur[k]=b;n++;return;}
+    if(Array.isArray(a)&&Array.isArray(b)){
+      const have={};a.forEach(x=>{have[key(x)]=1;});
+      b.forEach(x=>{const kk=key(x);if(!have[kk]){a.push(x);have[kk]=1;n++;}});
+      return;}
+    if(typeof a==='string'&&typeof b==='string'){
+      if(b.length>a.length&&b.indexOf(a)>=0){cur[k]=b;n++;}
+      return;}
+    if(typeof a==='object'&&typeof b==='object'&&!Array.isArray(a)&&!Array.isArray(b))n+=gapFill(a,b);
+  });
+  return n;
+}
+function orphanPlan(){
+  const src=orphanSrc();if(!src)return null;
+  const byId={};(STORE.events||[]).forEach(e=>{if(e&&e.id)byId[e.id]=e;});
+  const fresh=[],fill=[];
+  (src.data.events||[]).forEach(e=>{
+    if(!e||!e.id||e.demo)return;
+    const cur=byId[e.id];
+    if(!cur){fresh.push(e);return;}
+    const n=gapFill(JSON.parse(JSON.stringify(cur)),e);   // 干跑：只数，不改
+    if(n)fill.push({cur,dev:e,n});
+  });
+  const libNew=(()=>{const before=((STORE.library||{}).resources||[]).length;
+    const m=mergeLibrary(JSON.parse(JSON.stringify(STORE.library||{})),src.data.library||null);
+    return ((m||{}).resources||[]).length-before;})();
+  return {src,fresh,fill,libNew};
 }
 function orphanBanner(){
   if(S.orphanMute||!canCloud()||S.readonly)return '';
-  const o=orphanInfo();if(!o||!o.n)return '';
-  const fresh=orphanFresh(o);
-  if(!fresh.length)return '';
-  const names=fresh.slice(0,5).map(e=>esc(e.name||'未命名')).join('、')+(fresh.length>5?' 等':'');
-  const merge=!!(STORE&&(STORE.events||[]).length);
-  return `<div class="hintbar" style="margin-bottom:12px">这台设备上收着一份旧账号的主办数据，
-    其中 <b>${fresh.length} 场活动</b>当前账号里还没有：${names}。
-    如果那是你本人在这台设备上的旧数据（数据库重建后重新注册的都属于这种），
-    可以${merge?'合并进当前账号（已有的活动不会被覆盖）':'认领到当前账号'}并上传云端。
+  const pl=orphanPlan();if(!pl||(!pl.fresh.length&&!pl.fill.length))return '';
+  const nm=l=>l.slice(0,4).map(e=>esc(e.name||'未命名')).join('、')+(l.length>4?' 等':'');
+  return `<div class="hintbar" style="margin-bottom:12px">这台设备上收着一份旧账号的主办数据：
+    ${pl.fresh.length?`<b>${pl.fresh.length} 场活动</b>账号里还没有（${nm(pl.fresh)}）`:''}${pl.fresh.length&&pl.fill.length?'；':''}
+    ${pl.fill.length?`<b>${pl.fill.length} 场活动</b>这台设备上有账号里缺的内容（${nm(pl.fill.map(f=>f.dev))}）`:''}。
+    如果那是你本人的旧数据，可以合并进来 —— 只补账号里没有的，已有的内容一律不覆盖。
     <div style="display:flex;gap:8px;margin-top:8px">
-      <button class="btn sm" onclick="orphanClaim()">${merge?'合并并上传':'认领并上传'}</button>
+      <button class="btn sm" onclick="orphanClaim()">合并并上传</button>
       <button class="btn ghost sm" onclick="S.orphanMute=1;render()">以后再说</button></div></div>`;
 }
 function orphanClaim(){
-  const o=orphanInfo();
-  if(!o||!canCloud()){toast('没有可认领的数据，或还没登录');return;}
-  const fresh=orphanFresh(o);
-  if(!fresh.length){toast('这台设备上的旧数据，当前账号里都已经有了');return;}
-  const skip=(o.data.events||[]).filter(e=>e&&e.id&&!e.demo).length-fresh.length;
-  const names=fresh.slice(0,8).map(e=>e.name||'未命名').join('、')+(fresh.length>8?' 等':'');
-  ask({title:ico('books')+'认领这台设备上的旧数据？',
-    note:'带入 '+fresh.length+' 场活动：'+names+'。'
-      +(skip?'另有 '+skip+' 场当前账号里已经有了，保留现有版本。':'')
-      +'名册按条目合并（已有的不覆盖）。带入后立即上传云端；设备上的原件改名留底，不删除。',
-    fields:[],ok:'认领并上传',fn:()=>{
+  if(!canCloud()){toast('还没登录');return;}
+  const pl=orphanPlan();
+  if(!pl||(!pl.fresh.length&&!pl.fill.length)){toast('这台设备上的旧数据，账号里都已经有了');return;}
+  const nm=l=>l.slice(0,8).map(e=>e.name||'未命名').join('、')+(l.length>8?' 等':'');
+  ask({title:ico('books')+'把这台设备上的旧数据合并进来？',
+    note:(pl.fresh.length?'带入 '+pl.fresh.length+' 场新活动：'+nm(pl.fresh)+'。':'')
+      +(pl.fill.length?'补全 '+pl.fill.length+' 场已有活动缺的内容：'+nm(pl.fill.map(f=>f.dev))+'。':'')
+      +(pl.libNew>0?'名册新增 '+pl.libNew+' 条。':'')
+      +'已有的内容一律不覆盖；合并后立即上传云端；设备上的原件留底，不删除。',
+    fields:[],ok:'合并并上传',fn:()=>{
       const now=Date.now();
       /* ⚠ 两件事缺一不可（12-05 第一次认领两样都踩了）：
          · _host = 旧库的共编归属（另一位主办的**旧** uid），新库里指向不存在的账号。留着它，
@@ -8128,26 +8231,29 @@ function orphanClaim(){
            扫掉并落盘。认领的语义就是「这份全归我」，剥掉。
          · mtime 盖成现在：cloudPushAll 只推本次 cloudLoad 之后动过的活动，不盖戳的话只有
            当前选中的那一场会被推上去（第一次认领只上了 1 场，就是这个原因）。 */
+      const fresh=pl.fresh.map(e=>JSON.parse(JSON.stringify(e)));
       fresh.forEach(e=>{delete e._host;e.mtime=now;});
+      pl.fill.forEach(f=>{gapFill(f.cur,f.dev);f.cur.mtime=now;});
       STORE.events=(STORE.events||[]).concat(fresh);
-      STORE.library=mergeLibrary(STORE.library,o.data.library||null);
+      STORE.library=mergeLibrary(STORE.library,pl.src.data.library||null);
       _storeOwner=SESSION.user.id;
       try{localStorage.setItem('jjym_owner',SESSION.user.id);}catch(e){}
-      /* 隔离区原件不删，改名留底（jjym_orphan_claimed）。存不下就原样保留 jjym_orphan ——
-         里面已经没有「新的」活动了，横幅不会再弹。 */
-      let kept=false;
-      try{const raw=localStorage.getItem('jjym_orphan');
-        if(raw){localStorage.setItem('jjym_orphan_claimed',raw);kept=true;}}catch(e){}
-      if(kept)try{localStorage.removeItem('jjym_orphan');}catch(e){}
+      /* 隔离区原件不删，改名留底（jjym_orphan_claimed）；本来就是留底的那份原样不动。
+         存不下就原样保留 jjym_orphan —— 计划已经变空，横幅不会再弹。 */
+      if(pl.src.key==='jjym_orphan'){
+        let kept=false;
+        try{localStorage.setItem('jjym_orphan_claimed',pl.src.raw);kept=true;}catch(e){}
+        if(kept)try{localStorage.removeItem('jjym_orphan');}catch(e){}
+      }
       if(!S.evId)S.evId=STORE.events[0]?STORE.events[0].id:null;
       try{localStorage.setItem(LS_KEY,JSON.stringify(STORE));}catch(e){}
       cloudPushAll();
       /* 官网「近期活动」的文字卡是从开着「公开到官网」的活动派生的（syncEventPost），
          旧库里那几行跟着库一起没了。认领带回了活动本身，顺手把卡也重新挂上去 ——
          否则活动回来了、官网上却还是空的（12-05 夏日茶会就是这样）。 */
-      fresh.forEach(e=>{if(e.publicOn)syncEventPost(e,false);});
+      fresh.concat(pl.fill.map(f=>f.cur)).forEach(e=>{if(e.publicOn)syncEventPost(e,false);});
       render();
-      toast('已带入 '+fresh.length+' 场活动，正在上传云端');}});
+      toast('已合并 '+(fresh.length+pl.fill.length)+' 场活动，正在上传云端');}});
 }
 function viewDesk(){
   const groups={current:[],plan:[],hot:[],archived:[]};
