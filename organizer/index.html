@@ -8106,9 +8106,21 @@ function orphanClaim(){
     note:'共 '+o.n+' 场活动。认领后这份数据归当前账号所有并立即上传云端；设备上的隔离副本随之清除。',
     fields:[],ok:'认领并上传',fn:()=>{
       STORE=o.data;
+      /* ⚠ 旧库的共编归属标记（_host = 另一位主办的**旧** uid）在新库里指向不存在的账号。
+         留着它们：cloudPushAll 按 owner=旧uid 推 → 被拒 → 下一次 cloudRefresh 把它们当
+         「权限已收回的副本」从本机扫掉并落盘（2026-12-05 第一次认领实测丢过）。
+         认领的语义本来就是「这台设备上的这份全部归我」：剥掉 _host。重复（原归属主办
+         也认领了同一场）可以事后删，丢了的找不回来。 */
+      (STORE.events||[]).forEach(e=>{if(e)delete e._host;});
       _storeOwner=SESSION.user.id;
       try{localStorage.setItem('jjym_owner',SESSION.user.id);}catch(e){}
-      try{localStorage.removeItem('jjym_orphan');}catch(e){}
+      /* 隔离区原件**不删**，改名留底（jjym_orphan_claimed）：认领后万一发现少了什么，
+         原件还在本机。存不下（配额满）就干脆保留 jjym_orphan 不动 —— 横幅只在本机为空时
+         出现，认领后不会再弹。 */
+      let kept=false;
+      try{const raw=localStorage.getItem('jjym_orphan');
+        if(raw){localStorage.setItem('jjym_orphan_claimed',raw);kept=true;}}catch(e){}
+      if(kept)try{localStorage.removeItem('jjym_orphan');}catch(e){}
       S.evId=STORE.events[0]?STORE.events[0].id:null;S.sel='header';
       save();cloudPushAll();render();
       toast('已认领 '+o.n+' 场活动，正在上传云端');}});

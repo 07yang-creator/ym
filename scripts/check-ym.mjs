@@ -4769,9 +4769,16 @@ const pyBody = (code, sig) => {
   check(o, '认领是闸外明门：banner 和 claim 都有「账号已有活动就不出现/不执行」的双保险',
     (stripComments(o).match(/STORE&&\(STORE\.events\|\|\[\]\)\.length/g) || []).length >= 3
     && o.includes('function orphanBanner') && o.includes('function orphanClaim'));
-  check(o, '认领要人按着场数确认（ask），完成后过户 owner key 并清 jjym_orphan',
-    /orphanClaim[\s\S]{0,900}ask\(\{title:[\s\S]{0,700}removeItem\('jjym_orphan'\)/.test(o)
-    && /orphanClaim[\s\S]{0,900}setItem\('jjym_owner',SESSION\.user\.id\)/.test(o));
+  check(o, '认领要人按着场数确认（ask），完成后过户 owner key',
+    /orphanClaim[\s\S]{0,900}ask\(\{title:/.test(o)
+    && /orphanClaim[\s\S]{0,1600}setItem\('jjym_owner',SESSION\.user\.id\)/.test(o));
+  /* 2026-12-05 实测丢过数据：认领的 STORE 里带着旧库的共编标记 _host（旧 uid），推不上云，
+     25 秒后被 cloudRefresh 当「权限已收回的副本」扫掉并落盘。两道保险缺一不可。 */
+  check(o, '认领先剥掉所有 _host（否则共编活动推不上、被 cloudRefresh 扫掉）',
+    /orphanClaim[\s\S]{0,1200}\(STORE\.events\|\|\[\]\)\.forEach\(e=>\{if\(e\)delete e\._host;\}\)/.test(o));
+  check(o, '认领不删原件：隔离区改名 jjym_orphan_claimed 留底，存不下就原样保留',
+    /setItem\('jjym_orphan_claimed',raw\)/.test(o)
+    && /if\(kept\)try\{localStorage\.removeItem\('jjym_orphan'\)/.test(o));
   check(o, '横幅挂在工作台顶部；换人闸 ownerGate 本体未被触碰（旧 pin 盯着）',
     o.includes('${orphanBanner()}'));
   // 重建公告（owner 2026-12-05 的 pop-up 方案）：两面登录墙都要说清「为什么登不上、怎么办」
