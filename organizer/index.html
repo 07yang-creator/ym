@@ -928,7 +928,7 @@ function share(text){
 // AI endpoints live on the main product (CORS-allowed for this origin) — ym/PLAN.md §3
 const API='https://www.jjconnect.tokyo';
 // Shared Supabase with JJcashflow (owner decision 2026-07-19; publishable key = public)
-const SB_URL='https://ugkopxmeqsbtjeimultz.supabase.co', SB_KEY='sb_publishable_IRGVl9uD8uvqJrEPn1r0ZA_14praaii';
+const SB_URL='https://kwbttcyrdwvjrnosmwjm.supabase.co', SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt3YnR0Y3lyZHd2anJub3Ntd2ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1Njc2NDUsImV4cCI6MjExMDE0MzY0NX0.2r2X9oxc0KKGab_ajXRVUWoLCeyR1p6ZziL_TuGWI6o';
 /* 重设密码的链接把 token 放在 URL 的 # 里。这两行必须在 createClient **之前** 读：
    supabase-js 一建好就异步去处理这个 hash，处理完会把它从地址栏清掉，而 PASSWORD_RECOVERY
    事件有可能在 authInit() subscribe 之前就发完了（authInit 在脚本最末尾才跑）——
@@ -8067,6 +8067,48 @@ function endExec(kind){const e=ev();if(!e)return;
 
 /* ================= 工作台 desk (owner 2026-07-21) ================= */
 function goDesk(){S.view='desk';S.peek=null;render();}
+/* ---------- 旧数据认领（2026-12-05 数据库重建善后）----------
+   重建后每个人都是新 uid：老设备一登录，ownerGate 会把本机旧 STORE 判成「外人的」
+   收进 jjym_orphan —— 那是闸门的本分（防换人串数据），一行不动。
+   认领是闸门外的一条**明门**：只在「当前账号云端和本机都是空的」时亮出来，由本人
+   看着场数点「认领」才发生（AI 只提议、人确认，同一条纪律）。认领 = 隔离区那份整体
+   过户给当前账号并推上云，随后清隔离区。账号里已有任何活动就永不出现 —— 那时的合并
+   属于换人闸要防的事，不是这条门该做的。 */
+function orphanInfo(){
+  try{
+    const raw=localStorage.getItem('jjym_orphan');
+    if(!raw)return null;
+    const d=JSON.parse(raw);
+    if(!d||!Array.isArray(d.events))return null;
+    return {n:d.events.length,lib:((d.library||{}).resources||[]).length,data:d};
+  }catch(e){return null;}
+}
+function orphanBanner(){
+  if(S.orphanMute||!canCloud()||S.readonly)return '';
+  if(STORE&&(STORE.events||[]).length)return '';
+  const o=orphanInfo();if(!o||!o.n)return '';
+  return `<div class="hintbar" style="margin-bottom:12px">这台设备上收着一份旧账号的主办数据
+    （${o.n} 场活动、名册 ${o.lib} 条）。如果那就是你本人 —— 比如数据库重建后重新注册 ——
+    可以认领到当前账号并上传云端。
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn sm" onclick="orphanClaim()">认领并上传</button>
+      <button class="btn ghost sm" onclick="S.orphanMute=1;render()">以后再说</button></div></div>`;
+}
+function orphanClaim(){
+  const o=orphanInfo();
+  if(!o||!canCloud()){toast('没有可认领的数据，或还没登录');return;}
+  if(STORE&&(STORE.events||[]).length){toast('当前账号已有活动数据，为防串账不能整份认领');return;}
+  ask({title:ico('books')+'认领这台设备上的旧数据？',
+    note:'共 '+o.n+' 场活动。认领后这份数据归当前账号所有并立即上传云端；设备上的隔离副本随之清除。',
+    fields:[],ok:'认领并上传',fn:()=>{
+      STORE=o.data;
+      _storeOwner=SESSION.user.id;
+      try{localStorage.setItem('jjym_owner',SESSION.user.id);}catch(e){}
+      try{localStorage.removeItem('jjym_orphan');}catch(e){}
+      S.evId=STORE.events[0]?STORE.events[0].id:null;S.sel='header';
+      save();cloudPushAll();render();
+      toast('已认领 '+o.n+' 场活动，正在上传云端');}});
+}
 function viewDesk(){
   const groups={current:[],plan:[],hot:[],archived:[]};
   STORE.events.forEach(e=>groups[evPhase(e)].push(e));
@@ -8103,6 +8145,7 @@ function viewDesk(){
   const sec=(k,hint)=>`<div class="sec">${PHASE_LABEL[k]} ${groups[k].length?'· '+groups[k].length:''}</div>`+
     (groups[k].length?groups[k].map(evCard).join(''):`<div class="note9" style="margin:0 2px 10px">${hint}</div>`);
   return `<div class="main" style="max-width:640px;margin:0 auto">
+    ${orphanBanner()}
     <div class="evsw" style="margin-bottom:12px">
       <button class="btn sm" onclick="newEvent();go('sheet')">＋ 新活动</button>
       <label class="btn ghost sm" style="cursor:pointer">${ico('cam')}记一张票据

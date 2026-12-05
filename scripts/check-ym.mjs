@@ -508,7 +508,7 @@ const pyBody = (code, sig) => {
   const s = read('ym/organizer/index.html');
   console.log('ym/organizer/index.html — Y4 auth + sync');
   check(s, 'supabase client wired (CDN + publishable key, same project as JJcashflow)',
-    s.includes('@supabase/supabase-js') && s.includes('ugkopxmeqsbtjeimultz.supabase.co'));
+    s.includes('@supabase/supabase-js') && s.includes('kwbttcyrdwvjrnosmwjm.supabase.co'));
   check(s, 'cloud writes gated on approved profile (canCloud)',
     s.includes('function canCloud') && s.includes("PROFILE.status==='approved'"));
   check(s, 'auth-change guard: same-user events never re-render over input (accountant lesson)',
@@ -1432,8 +1432,12 @@ const pyBody = (code, sig) => {
   // Y6: the landing reads published posts. 0031 起有**一个点名的例外**：访问打点
   // （ym_visit_bump，一天一台设备一次，只 +1 一个数字）。除它之外仍然零写入、
   // 零 auth、零 AI、零 service key —— 例外必须点名，不点名的放宽等于没有闸。
+  /* 2026-12-05 incubator 重建：新库的公钥是老式 anon JWT（没有 sb_publishable_ 前缀），
+     anon 和 service 的 JWT 开头长得一样 —— 所以这里钉**anon 钥匙的完整字面量**（下一行
+     ANON 常量），谁把页面换成别的钥匙（包括 service key）这条立刻红。换库时同步更新它。 */
+  const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt3YnR0Y3lyZHd2anJub3Ntd2ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1Njc2NDUsImV4cCI6MjExMDE0MzY0NX0.2r2X9oxc0KKGab_ajXRVUWoLCeyR1p6ZziL_TuGWI6o';
   check(s, 'landing 只读 + 一个点名例外：唯一的 POST 是 ym_visit_bump 打点',
-    s.includes('sb_publishable_') && !s.includes('service_role') && !s.includes('SUPABASE_SERVICE')
+    s.includes(ANON) && !s.includes('service_role') && !s.includes('SUPABASE_SERVICE')
     && !s.includes('/api/')
     && count(stripComments(s), /method:\s*['"]POST/gi) === 1
     && /rpc\/ym_visit_bump'[\s\S]{0,80}method:'POST'/.test(s)
@@ -1478,7 +1482,7 @@ const pyBody = (code, sig) => {
     /posterCard[\s\S]{0,400}safeUrl\(m\[1\]\.replace\(\/&amp;\/g,'&'\),true\)/.test(s)
     && /if\(!src\)return artCard\(p,i\);/.test(s));
   check(s, '已登录只做显示：读 sb- 会话钥匙、名字走 textContent、两扇门都给',
-    s.includes("localStorage.getItem('sb-ugkopxmeqsbtjeimultz-auth-token')")
+    s.includes("localStorage.getItem('sb-kwbttcyrdwvjrnosmwjm-auth-token')")
     && s.includes('s.refresh_token&&s.user')
     && /querySelector\('summary'\)\.textContent=name/.test(s)
     && s.includes("door('organizer/','进入主办台'") && s.includes("door('member/','我的成员页'"));
@@ -4756,6 +4760,20 @@ const pyBody = (code, sig) => {
     org.includes("p.kind==='poster'&&!(p.cz.imgs||[]).filter(Boolean).length")
     && org.includes('0030_ym_poster.sql，再回来发布')
     && org.includes("isPoster=p.kind==='poster'"));
+}
+
+// ---------- 旧数据认领（2026-12-05 数据库重建善后）----------
+{
+  const o = read('ym/organizer/index.html');
+  console.log('ym — 旧数据认领 (DB rebuild aftercare)');
+  check(o, '认领是闸外明门：banner 和 claim 都有「账号已有活动就不出现/不执行」的双保险',
+    (stripComments(o).match(/STORE&&\(STORE\.events\|\|\[\]\)\.length/g) || []).length >= 3
+    && o.includes('function orphanBanner') && o.includes('function orphanClaim'));
+  check(o, '认领要人按着场数确认（ask），完成后过户 owner key 并清 jjym_orphan',
+    /orphanClaim[\s\S]{0,900}ask\(\{title:[\s\S]{0,700}removeItem\('jjym_orphan'\)/.test(o)
+    && /orphanClaim[\s\S]{0,900}setItem\('jjym_owner',SESSION\.user\.id\)/.test(o));
+  check(o, '横幅挂在工作台顶部；换人闸 ownerGate 本体未被触碰（旧 pin 盯着）',
+    o.includes('${orphanBanner()}'));
 }
 
 // ---------- 官网访问计数（owner 08-07：管理 tab 看每天多少人来）----------

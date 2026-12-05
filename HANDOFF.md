@@ -1,3 +1,24 @@
+# ym 交接 — 2026-12-05（后端项目被删 → 孵化器重建）
+
+8 月共用的 Supabase 项目 `ugkop…` 被整体删除（无暂停/删除邮件，账号清单里消失；死因
+不可考，工单已发只当彩票）。官网静态兜底让它**看着像活的**，直到 12 月主办要登录才暴露。
+数据实损极小：活动/台本/名册在**各主办设备 localStorage**（local-first 立功）、照片票据在
+Drive、文章原稿在 owner 的 docx；真没了的是账号体系（重注册）和已发布文章的正式存档。
+
+- **新家 = 孵化器项目 `kwbttcyrdwvjrnosmwjm`**（名义 torimemo，实为空壳；目录级核实零表零用户）。
+  架构、重放手册、舰队地图、毕业手册全在 **JJcashflow 仓 docs/INCUBATOR.md** —— 动后端先读它。
+- 三页 SB/KEY 换址（landing 连 `sb-<ref>-auth-token` 字符串一起）；套件那根公钥 pin 改钉
+  anon JWT 完整字面量（新钥匙没有 sb_publishable_ 前缀，anon/service 的 JWT 开头一样）。
+- **认领旧数据明门**（orphanBanner/orphanClaim，挂工作台顶）：新库=新 uid，老设备登录时
+  ownerGate 照旧把本地旧 STORE 收进 jjym_orphan（闸门一行没动）；横幅只在「云端+本机全空」
+  时亮，主办按着场数确认才过户+推云。套件 +3 pin。
+- 主办动线：重新注册（07.yang / ljzhujudy 白名单自动管理员）→ 工作台认领横幅 → 重发邀请码
+  → 文章/海报用 composer 重发（一期文本从 owner Downloads 的修改稿 docx 提取）。
+- ⚠ owner 两个待办：① kwbt 的 Auth URL Configuration（不配则确认/重设密码邮件指向 localhost）
+  ② 工单回信若能恢复旧库，只当数据源补文章/账号，基础设施不回迁。
+
+---
+
 # ym 交接 — 2026-08-07 晚 V（官网访问计数 → 管理 tab）
 
 owner：想知道每天多少人来。自己数自己，不挂第三方统计：

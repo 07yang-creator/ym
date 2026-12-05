@@ -260,7 +260,7 @@
 (function(){
   'use strict';
   var raw=null;
-  try{raw=localStorage.getItem('sb-ugkopxmeqsbtjeimultz-auth-token');}catch(e){}
+  try{raw=localStorage.getItem('sb-kwbttcyrdwvjrnosmwjm-auth-token');}catch(e){}
   if(!raw)return;
   var user=null;
   try{var s=JSON.parse(raw);if(s&&s.refresh_token&&s.user)user=s.user;}catch(e){}
@@ -285,8 +285,8 @@
    published yet, the page still looks finished rather than empty. */
 (function(){
   'use strict';
-  var SB='https://ugkopxmeqsbtjeimultz.supabase.co',
-      KEY='sb_publishable_IRGVl9uD8uvqJrEPn1r0ZA_14praaii';
+  var SB='https://kwbttcyrdwvjrnosmwjm.supabase.co',
+      KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt3YnR0Y3lyZHd2anJub3Ntd2ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1Njc2NDUsImV4cCI6MjExMDE0MzY0NX0.2r2X9oxc0KKGab_ajXRVUWoLCeyR1p6ZziL_TuGWI6o';
   var POSTS=[];
 
   /* 访问打点（owner 08-07：管理员想在管理 tab 看到每天多少人来）。一台设备一天记一次

@@ -135,7 +135,7 @@ function shrinkStore(file,cb){ // photos → ≤1200px jpeg，给要进 DB 行�
     cb(c.toDataURL('image/jpeg',.72).split(',')[1]);URL.revokeObjectURL(img.src);};
   img.src=URL.createObjectURL(file);
 }
-const SB_URL='https://ugkopxmeqsbtjeimultz.supabase.co', SB_KEY='sb_publishable_IRGVl9uD8uvqJrEPn1r0ZA_14praaii';
+const SB_URL='https://kwbttcyrdwvjrnosmwjm.supabase.co', SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt3YnR0Y3lyZHd2anJub3Ntd2ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ1Njc2NDUsImV4cCI6MjExMDE0MzY0NX0.2r2X9oxc0KKGab_ajXRVUWoLCeyR1p6ZziL_TuGWI6o';
 /* 必须在 createClient 之前读：supabase-js 一建好就异步吃掉 URL 里的 #token 并清空地址栏，
    PASSWORD_RECOVERY 有可能在下面 subscribe 之前就发完了 —— 那样点进来只会正常登录，
    「设一个新密码」永远不出现。事件之外再留一份 URL 证据。 */
