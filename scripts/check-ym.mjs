@@ -4815,9 +4815,17 @@ const pyBody = (code, sig) => {
     /async function doReturn[\s\S]{0,900}signInWithPassword[\s\S]{0,900}invalid_credentials[\s\S]{0,400}sb\.auth\.signUp/.test(o)
     && o.includes('已经重新开通过了，但密码不对'));
   const mw = read('ym/member/index.html');
-  check(mw, '成员登录卡挂着升级公告：找主办拿新邀请码，编号服务记录自动接回',
-    mw.includes('老账号需要重新注册') && mw.includes('新的邀请码')
-    && mw.includes('编号和服务记录会自动接回'));
+  /* 12-05：成员也一样 —— 老成员点卡片直达「用新邀请码注册」，邮箱填好、光标在邀请码；
+     新成员只看到一段不可点的文字。⚠ 不许再写「编号会接回」：ym_mint_code 按号段重新取号，
+     编号一定是新的（V 号段已推到 3，新码从 V0004 起，不撞旧号）。 */
+  check(mw, '成员页回访：旧库钥匙识别 → 卡片直达注册（预填邮箱、聚焦邀请码）；新成员是不可点文字',
+    mw.includes("const OLD_AUTH_KEY='sb-ugkopxmeqsbtjeimultz-auth-token'")
+    && /function memBack\(\)\{const ou=memOldUser\(\);TAB='reg';MEMBACK=1;render\(\);/.test(mw)
+    && /const c=\$\('rc'\);if\(c\)c\.focus\(\)/.test(mw)
+    && mw.includes('${memNotice()}') && mw.includes('以前注册过的成员，请向主办方要一个新的邀请码'));
+  check(mw, '成员页不再承诺「编号会接回」；同一邮箱进门后删旧钥匙',
+    !mw.includes('编号和服务记录会自动接回') && mw.includes('编号会换成新的')
+    && mw.includes('memOldUserDone(email)') && mw.includes('if(!error)memOldUserDone(id)'));
 }
 
 // ---------- 官网访问计数（owner 08-07：管理 tab 看每天多少人来）----------

@@ -144,7 +144,35 @@ const RECOVERY_URL=/type=recovery/.test(_mhash);
 const RECOVERY_ERR=(/error_description=([^&]+)/.exec(_mhash)||[])[1];
 const sb=window.supabase?window.supabase.createClient(SB_URL,SB_KEY):null;
 const API='https://www.jjconnect.tokyo';
-let SESSION=null,MYCODES=null,SHARES=null,MINE=[],_busy=false,_bad='',OPEN={},TAB='login',RECOVERY=false;
+let SESSION=null,MYCODES=null,SHARES=null,MINE=[],_busy=false,_bad='',OPEN={},TAB='login',RECOVERY=false,MEMBACK=0;
+/* 回访老成员（12-05 数据库重建；owner：「老用户点一下就直接到要去的界面，新用户点了没反应」）。
+   旧库（ugkop…）的会话钥匙还躺在登过旧系统的浏览器里，里面有邮箱 —— 只读来做显示，
+   不发请求。成员没有「自己开通」这条路（身份和归属由主办方的邀请码决定），所以卡片
+   直接把人送到「用新邀请码注册」那一屏，邮箱填好、光标停在邀请码上。 */
+const OLD_AUTH_KEY='sb-ugkopxmeqsbtjeimultz-auth-token';
+function memOldUser(){
+  try{const s=JSON.parse(localStorage.getItem(OLD_AUTH_KEY)||'null');
+    const email=String(s&&s.user&&s.user.email||'').trim();
+    return email?{email}:null;}catch(e){return null;}
+}
+// 同一个邮箱在新系统里进门成功 → 旧钥匙删掉，卡片不再出现（共用设备上别人进门不算）
+function memOldUserDone(email){
+  try{const ou=memOldUser();
+    if(ou&&ou.email.toLowerCase()===String(email||'').trim().toLowerCase())localStorage.removeItem(OLD_AUTH_KEY);}catch(e){}
+}
+function memBack(){const ou=memOldUser();TAB='reg';MEMBACK=1;render();
+  const e=$('re');if(e&&ou)e.value=ou.email;const c=$('rc');if(c)c.focus();}
+function memNotice(){
+  const ou=memOldUser();
+  return ou?`<button onclick="memBack()" style="display:block;width:100%;text-align:left;cursor:pointer;
+      background:transparent;border:1px solid var(--brass);border-radius:6px;padding:10px 12px;margin-bottom:12px;
+      color:inherit;font:inherit;font-size:12.5px;line-height:1.8">
+      <b style="color:var(--brass)">欢迎回来 · ${esc(ou.email)}</b><br>
+      系统数据库 12 月升级了，你需要用主办方给的<b>新邀请码</b>重新注册一次
+      （服务记录会接回；编号会换成新的）。<b style="color:var(--brass)">点这里直接去注册 →</b></button>`
+    :`<p class="note" style="margin:0 0 12px">系统数据库于 2026 年 12 月升级 ——
+      以前注册过的成员，请向主办方要一个新的邀请码重新注册。</p>`;
+}
 /* 首页的「登录 / 加入」菜单直接指到这三块，别让人先落在登录框上再自己找入口
    （2026-07-27 可达性复查的判据：上线了但看不见 = 等于没上线）。 */
 if(/^#reg\b/.test(location.hash))TAB='reg';
@@ -198,9 +226,7 @@ function render(){
 }
 function loginHtml(){
   return `<div class="card" style="margin-top:28px">
-    <div class="note9" style="margin-bottom:12px;line-height:1.8">系统数据库于 2026 年 12 月升级，
-      <b>老账号需要重新注册</b>。请先联系你的主办方拿一个<b>新的邀请码</b>，
-      再点下方「我有邀请码，还没注册」完成注册 —— 你的编号和服务记录会自动接回。</div>
+    ${memNotice()}
     <div class="lbl" style="margin-bottom:10px">登录</div>
     <input id="lid" type="email" placeholder="你的邮箱" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
     <input id="lpw" type="password" placeholder="密码" style="margin-bottom:10px"
@@ -239,6 +265,8 @@ function newPwHtml(recovery){
 function regHtml(){
   return `<div class="card" style="margin-top:28px">
     <div class="lbl" style="margin-bottom:10px">用主办方给你的邀请码注册</div>
+    ${MEMBACK?`<p class="note" style="margin:0 0 10px">你以前的邮箱已经填好。向主办方要一个<b>新的</b>邀请码填在第一格，
+      再设一个密码就完成了（可以沿用以前的密码）。已经重新注册过的，点最下面「我已经注册过了」登录。</p>`:''}
     <input id="rc" placeholder="16 位邀请码" autocapitalize="characters" autocomplete="off" spellcheck="false" style="margin-bottom:8px">
     <input id="re" type="email" placeholder="你自己的邮箱" style="margin-bottom:8px">
     <input id="rp" type="password" placeholder="设一个密码（至少 8 位）" style="margin-bottom:10px"
@@ -575,7 +603,7 @@ async function doRegister(){
   try{
     const {status,j}=await post('/api/ym_reg',{code,email,password:pw});
     _busy=false;
-    if(status===200&&j.ok){toast('注册成功 —— 你的编号是 '+j.code);return install(j.session);}
+    if(status===200&&j.ok){memOldUserDone(email);toast('注册成功 —— 你的编号是 '+j.code);return install(j.session);}
     // ONE message for every failure. The endpoint deliberately does not say which one it was,
     // because "this email already exists" is an email-existence oracle.
     _bad=status===429?'试得太频繁了，请过一会儿再来。'
@@ -593,6 +621,7 @@ async function doLogin(){
   // there is no oracle to protect and GoTrue's own limiter covers the attempts.
   const {error}=await sb.auth.signInWithPassword({email:id,password:pw});
   _busy=false;
+  if(!error)memOldUserDone(id);
   if(error){toast(/rate|too many/i.test(error.message||'')
     ? '尝试太多次了，请稍后再试' : '登录失败：邮箱或密码不对');render();}
 }
