@@ -4774,6 +4774,13 @@ const pyBody = (code, sig) => {
     && /orphanClaim[\s\S]{0,900}setItem\('jjym_owner',SESSION\.user\.id\)/.test(o));
   check(o, '横幅挂在工作台顶部；换人闸 ownerGate 本体未被触碰（旧 pin 盯着）',
     o.includes('${orphanBanner()}'));
+  // 重建公告（owner 2026-12-05 的 pop-up 方案）：两面登录墙都要说清「为什么登不上、怎么办」
+  check(o, '主办登录墙挂着升级公告：老邮箱重新注册 + 认领提示',
+    /老账号需要用原来的邮箱重新注册一次[\s\S]{0,200}「认领」回来/.test(o));
+  const mw = read('ym/member/index.html');
+  check(mw, '成员登录卡挂着升级公告：找主办拿新邀请码，编号服务记录自动接回',
+    mw.includes('老账号需要重新注册') && mw.includes('新的邀请码')
+    && mw.includes('编号和服务记录会自动接回'));
 }
 
 // ---------- 官网访问计数（owner 08-07：管理 tab 看每天多少人来）----------

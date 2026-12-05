@@ -2576,7 +2576,11 @@ function authWall(){
       <div style="text-align:center;margin-top:12px">
         <span class="bk" style="color:var(--brass);cursor:pointer" onclick="S.authTab='';render()">← 回登录</span></div>`;
   else
-    inner=`<div class="lbl" style="margin-bottom:10px">登录主办台</div>
+    inner=`<div class="hintbar" style="margin-bottom:12px;text-align:left">系统数据库于 2026 年 12 月升级，
+      <b>老账号需要用原来的邮箱重新注册一次</b>（点下方「我是新用户，注册主办方账号」，
+      邀请码没有就留空、等管理员开通）。注册登录后，工作台会提示把这台设备上的
+      旧活动数据「认领」回来 —— 点一下就全部恢复。</div>
+      <div class="lbl" style="margin-bottom:10px">登录主办台</div>
       <input id="au_email" type="email" placeholder="邮箱" style="margin-bottom:8px"
         value="${esc(S.authEmail||'')}" oninput="S.authEmail=this.value">
       <input id="au_pw" type="password" placeholder="密码" style="margin-bottom:8px"
