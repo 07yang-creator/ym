@@ -4766,16 +4766,23 @@ const pyBody = (code, sig) => {
 {
   const o = read('ym/organizer/index.html');
   console.log('ym — 旧数据认领 (DB rebuild aftercare)');
-  check(o, '认领是闸外明门：banner 和 claim 都有「账号已有活动就不出现/不执行」的双保险',
-    (stripComments(o).match(/STORE&&\(STORE\.events\|\|\[\]\)\.length/g) || []).length >= 3
-    && o.includes('function orphanBanner') && o.includes('function orphanClaim'));
+  /* 12-05 改：认领从「只许空账号整份接收」改成「按活动 id 合并」—— 一个人多台设备，第一台
+     认领后账号就非空了，旧规则把其余设备的数据永久锁在隔离区。新的不变量：只带进账号里
+     没有的活动，已有的一场都不覆盖；横幅和确认框都列出活动名，人认得出才点。 */
+  check(o, '认领 = 按 id 合并：只带进账号里没有的活动，已有的不覆盖；横幅/确认框列出活动名',
+    o.includes('function orphanFresh') && /!e\.demo&&!have\[e\.id\]/.test(o)
+    && /STORE\.events=\(STORE\.events\|\|\[\]\)\.concat\(fresh\)/.test(o)
+    && /STORE\.library=mergeLibrary\(STORE\.library,o\.data\.library\|\|null\)/.test(o)
+    && /fresh\.slice\(0,5\)\.map\(e=>esc\(e\.name/.test(o));
   check(o, '认领要人按着场数确认（ask），完成后过户 owner key',
     /orphanClaim[\s\S]{0,900}ask\(\{title:/.test(o)
     && /orphanClaim[\s\S]{0,1600}setItem\('jjym_owner',SESSION\.user\.id\)/.test(o));
   /* 2026-12-05 实测丢过数据：认领的 STORE 里带着旧库的共编标记 _host（旧 uid），推不上云，
      25 秒后被 cloudRefresh 当「权限已收回的副本」扫掉并落盘。两道保险缺一不可。 */
-  check(o, '认领先剥掉所有 _host（否则共编活动推不上、被 cloudRefresh 扫掉）',
-    /orphanClaim[\s\S]{0,1200}\(STORE\.events\|\|\[\]\)\.forEach\(e=>\{if\(e\)delete e\._host;\}\)/.test(o));
+  check(o, '认领先剥掉所有 _host + 盖 mtime（否则推不上被扫掉 / 只推上当前那一场）',
+    /fresh\.forEach\(e=>\{delete e\._host;e\.mtime=now;\}\)/.test(o));
+  check(o, '认领顺手重挂官网文字卡：带回的活动开着「公开到官网」就 syncEventPost',
+    /fresh\.forEach\(e=>\{if\(e\.publicOn\)syncEventPost\(e,false\);\}\)/.test(o));
   check(o, '认领不删原件：隔离区改名 jjym_orphan_claimed 留底，存不下就原样保留',
     /setItem\('jjym_orphan_claimed',raw\)/.test(o)
     && /if\(kept\)try\{localStorage\.removeItem\('jjym_orphan'\)/.test(o));

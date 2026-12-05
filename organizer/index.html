@@ -8087,43 +8087,67 @@ function orphanInfo(){
     return {n:d.events.length,lib:((d.library||{}).resources||[]).length,data:d};
   }catch(e){return null;}
 }
+/* 本机隔离区里、当前账号还没有的那几场（按活动 id 比）。认领 = 只带进「新的」，账号里
+   已有的一场都不覆盖 —— 一个人多台设备，就是这样各认各的、合到一起（12-05：第一台设备
+   认领后账号就非空了，旧版横幅从此不再出现，手机/另一台电脑上的数据被锁死在隔离区）。 */
+function orphanFresh(o){
+  const have={};(STORE.events||[]).forEach(e=>{if(e&&e.id)have[e.id]=1;});
+  return (o.data.events||[]).filter(e=>e&&e.id&&!e.demo&&!have[e.id]);
+}
 function orphanBanner(){
   if(S.orphanMute||!canCloud()||S.readonly)return '';
-  if(STORE&&(STORE.events||[]).length)return '';
   const o=orphanInfo();if(!o||!o.n)return '';
-  return `<div class="hintbar" style="margin-bottom:12px">这台设备上收着一份旧账号的主办数据
-    （${o.n} 场活动、名册 ${o.lib} 条）。如果那就是你本人 —— 比如数据库重建后重新注册 ——
-    可以认领到当前账号并上传云端。
+  const fresh=orphanFresh(o);
+  if(!fresh.length)return '';
+  const names=fresh.slice(0,5).map(e=>esc(e.name||'未命名')).join('、')+(fresh.length>5?' 等':'');
+  const merge=!!(STORE&&(STORE.events||[]).length);
+  return `<div class="hintbar" style="margin-bottom:12px">这台设备上收着一份旧账号的主办数据，
+    其中 <b>${fresh.length} 场活动</b>当前账号里还没有：${names}。
+    如果那是你本人在这台设备上的旧数据（数据库重建后重新注册的都属于这种），
+    可以${merge?'合并进当前账号（已有的活动不会被覆盖）':'认领到当前账号'}并上传云端。
     <div style="display:flex;gap:8px;margin-top:8px">
-      <button class="btn sm" onclick="orphanClaim()">认领并上传</button>
+      <button class="btn sm" onclick="orphanClaim()">${merge?'合并并上传':'认领并上传'}</button>
       <button class="btn ghost sm" onclick="S.orphanMute=1;render()">以后再说</button></div></div>`;
 }
 function orphanClaim(){
   const o=orphanInfo();
   if(!o||!canCloud()){toast('没有可认领的数据，或还没登录');return;}
-  if(STORE&&(STORE.events||[]).length){toast('当前账号已有活动数据，为防串账不能整份认领');return;}
+  const fresh=orphanFresh(o);
+  if(!fresh.length){toast('这台设备上的旧数据，当前账号里都已经有了');return;}
+  const skip=(o.data.events||[]).filter(e=>e&&e.id&&!e.demo).length-fresh.length;
+  const names=fresh.slice(0,8).map(e=>e.name||'未命名').join('、')+(fresh.length>8?' 等':'');
   ask({title:ico('books')+'认领这台设备上的旧数据？',
-    note:'共 '+o.n+' 场活动。认领后这份数据归当前账号所有并立即上传云端；设备上的隔离副本随之清除。',
+    note:'带入 '+fresh.length+' 场活动：'+names+'。'
+      +(skip?'另有 '+skip+' 场当前账号里已经有了，保留现有版本。':'')
+      +'名册按条目合并（已有的不覆盖）。带入后立即上传云端；设备上的原件改名留底，不删除。',
     fields:[],ok:'认领并上传',fn:()=>{
-      STORE=o.data;
-      /* ⚠ 旧库的共编归属标记（_host = 另一位主办的**旧** uid）在新库里指向不存在的账号。
-         留着它们：cloudPushAll 按 owner=旧uid 推 → 被拒 → 下一次 cloudRefresh 把它们当
-         「权限已收回的副本」从本机扫掉并落盘（2026-12-05 第一次认领实测丢过）。
-         认领的语义本来就是「这台设备上的这份全部归我」：剥掉 _host。重复（原归属主办
-         也认领了同一场）可以事后删，丢了的找不回来。 */
-      (STORE.events||[]).forEach(e=>{if(e)delete e._host;});
+      const now=Date.now();
+      /* ⚠ 两件事缺一不可（12-05 第一次认领两样都踩了）：
+         · _host = 旧库的共编归属（另一位主办的**旧** uid），新库里指向不存在的账号。留着它，
+           cloudPushAll 按 owner=旧uid 推 → 被拒 → 下一次 cloudRefresh 当「权限已收回的副本」
+           扫掉并落盘。认领的语义就是「这份全归我」，剥掉。
+         · mtime 盖成现在：cloudPushAll 只推本次 cloudLoad 之后动过的活动，不盖戳的话只有
+           当前选中的那一场会被推上去（第一次认领只上了 1 场，就是这个原因）。 */
+      fresh.forEach(e=>{delete e._host;e.mtime=now;});
+      STORE.events=(STORE.events||[]).concat(fresh);
+      STORE.library=mergeLibrary(STORE.library,o.data.library||null);
       _storeOwner=SESSION.user.id;
       try{localStorage.setItem('jjym_owner',SESSION.user.id);}catch(e){}
-      /* 隔离区原件**不删**，改名留底（jjym_orphan_claimed）：认领后万一发现少了什么，
-         原件还在本机。存不下（配额满）就干脆保留 jjym_orphan 不动 —— 横幅只在本机为空时
-         出现，认领后不会再弹。 */
+      /* 隔离区原件不删，改名留底（jjym_orphan_claimed）。存不下就原样保留 jjym_orphan ——
+         里面已经没有「新的」活动了，横幅不会再弹。 */
       let kept=false;
       try{const raw=localStorage.getItem('jjym_orphan');
         if(raw){localStorage.setItem('jjym_orphan_claimed',raw);kept=true;}}catch(e){}
       if(kept)try{localStorage.removeItem('jjym_orphan');}catch(e){}
-      S.evId=STORE.events[0]?STORE.events[0].id:null;S.sel='header';
-      save();cloudPushAll();render();
-      toast('已认领 '+o.n+' 场活动，正在上传云端');}});
+      if(!S.evId)S.evId=STORE.events[0]?STORE.events[0].id:null;
+      try{localStorage.setItem(LS_KEY,JSON.stringify(STORE));}catch(e){}
+      cloudPushAll();
+      /* 官网「近期活动」的文字卡是从开着「公开到官网」的活动派生的（syncEventPost），
+         旧库里那几行跟着库一起没了。认领带回了活动本身，顺手把卡也重新挂上去 ——
+         否则活动回来了、官网上却还是空的（12-05 夏日茶会就是这样）。 */
+      fresh.forEach(e=>{if(e.publicOn)syncEventPost(e,false);});
+      render();
+      toast('已带入 '+fresh.length+' 场活动，正在上传云端');}});
 }
 function viewDesk(){
   const groups={current:[],plan:[],hot:[],archived:[]};
