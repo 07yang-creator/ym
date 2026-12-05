@@ -149,6 +149,15 @@
   .rd .body figure img{margin:6px 0}
   .rd .body table{border-collapse:collapse;width:100%;margin:12px 0}
   .rd .body td,.rd .body th{border:1px solid var(--line);padding:6px 9px;font-size:13.5px;text-align:left}
+  /* 活动详情（点活动卡打开，12-05 owner：「卡片是静态的，点了没反应」）*/
+  .rd .body .evd{border:1px solid var(--line);border-radius:6px;padding:4px 14px;margin:6px 0 16px}
+  .rd .body .evd .row{display:flex;gap:14px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .rd .body .evd .row:last-child{border-bottom:0}
+  .rd .body .evd .k{flex:none;width:44px;color:var(--muted);font-size:12.5px;letter-spacing:.08em;padding-top:1px}
+  .rd .body .rel-h{font-size:12px;letter-spacing:.2em;color:var(--brass);margin:18px 0 8px}
+  .rd .body .rel{display:block;width:100%;text-align:left;background:var(--stock);border:1px solid var(--line);
+    border-radius:6px;padding:11px 14px;margin:8px 0;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+  .rd .body .rel:hover{border-color:var(--brass-l)}
   .card.tap{cursor:pointer}
   .card.tap:hover{border-color:var(--brass-l)}
   .newslist .n-item.tap{cursor:pointer}
@@ -310,9 +319,9 @@
     return isNaN(x)?esc(d):(x.getMonth()+1)+'/'+x.getDate()+' ('+'日一二三四五六'[x.getDay()]+')';}
   function el(id){return document.getElementById(id);}
 
-  function evCard(p){
+  function evCard(p,i){
     var m=p.meta||{},full=/满|结束/.test(m.signup||'');
-    return '<div class="card ev'+(full?' full':'')+'">'+
+    return '<div class="card ev tap'+(full?' full':'')+'" data-i="'+i+'">'+
       '<div class="date">'+fmt(p.post_date)+(m.start?' '+esc(m.start):'')+'</div>'+
       '<h3>'+esc(p.title)+'</h3>'+
       '<p>'+esc(p.summary||'')+(m.venue?'<br>📍 '+esc(m.venue):'')+'</p>'+
@@ -343,6 +352,32 @@
     Array.prototype.forEach.call(root.querySelectorAll('[data-i]'),function(n){
       n.addEventListener('click',function(){open(+n.getAttribute('data-i'));});});
   }
+  /* 活动没有正文（syncEventPost 只投影 时间/地点/主题/报名 —— 活动的其余部分是主办的
+     私有数据，不上官网）。所以详情 = 这几项 + 状态 + 同一期的文章/新闻/海报。
+     「同一期」按标题里的「第X期 / X期」认：第一期 ↔ 一期活动回顾。全部 createElement +
+     textContent —— 这些字段来自数据库，库不是信任边界。 */
+  function periodKey(t){var r=/第?([一二三四五六七八九十百零\d]+)期/.exec(String(t||''));return r?r[1]:'';}
+  function evDetail(p,body){
+    var mm=p.meta||{},box=document.createElement('div');box.className='evd';
+    function row(k,v){if(!v)return;var r=document.createElement('div');r.className='row';
+      var a=document.createElement('span');a.className='k';a.textContent=k;
+      var b=document.createElement('span');b.textContent=v;r.appendChild(a);r.appendChild(b);box.appendChild(r);}
+    var today=new Date();today=today.getFullYear()+'-'+('0'+(today.getMonth()+1)).slice(-2)+'-'+('0'+today.getDate()).slice(-2);
+    row('时间',(p.post_date?fmt(p.post_date):'')+(mm.start?' '+mm.start:''));
+    row('地点',mm.venue);row('主题',p.summary);row('报名',mm.signup);
+    if(p.post_date)row('状态',p.post_date<today?'已结束':'即将举行');
+    body.appendChild(box);
+    var key=periodKey(p.title),rel=[];
+    if(key)POSTS.forEach(function(q,j){
+      if(q!==p&&q.kind!=='event'&&periodKey(q.title)===key)rel.push(j);});
+    if(rel.length){
+      var h=document.createElement('div');h.className='rel-h';h.textContent='相关内容';body.appendChild(h);
+      rel.forEach(function(j){var q=POSTS[j],b=document.createElement('button');b.className='rel';
+        b.textContent=({news:'新闻',poster:'海报'}[q.kind]||'活动回顾')+'：'+(q.title||'')+' →';
+        b.onclick=function(){open(j);};body.appendChild(b);});
+    }else if(p.post_date&&p.post_date>=today){
+      var n=document.createElement('p');n.textContent='报名方式：活动页海报扫码 / 微信联系工作人员。';body.appendChild(n);}
+  }
   function open(i){
     var p=POSTS[i];if(!p)return;
     close();
@@ -352,11 +387,14 @@
     var x=document.createElement('button');x.className='x';x.textContent='✕';x.onclick=close;
     var h=document.createElement('h1');h.textContent=p.title||'';
     var m=document.createElement('div');m.className='m';
-    m.textContent=(p.post_date?fmt(p.post_date):'')+(p.kind==='news'?' · 新闻':' · 文章');
+    var KIND={news:' · 新闻',poster:' · 海报',event:' · 活动'};
+    m.textContent=(p.post_date?fmt(p.post_date):'')
+      +(p.kind==='event'&&p.meta&&p.meta.start?' '+p.meta.start:'')+(KIND[p.kind]||' · 文章');
     var body=document.createElement('div');body.className='body';
+    if(p.kind==='event')evDetail(p,body);
     /* re-sanitize at render: the DB is not a trust boundary (see sanitize.js header).
        If the sanitizer failed to load, degrade to TEXT rather than risk raw HTML. */
-    if(window.ymSanitize)window.ymSanitize.into(body,p.body_html||'');
+    else if(window.ymSanitize)window.ymSanitize.into(body,p.body_html||'');
     else body.textContent=String(p.body_html||'').replace(/<[^>]*>/g,' ');
     /* display-only enrichment on the SANITIZED tree: YouTube 链接 → 播放器、
        连片空段落收拢（第一篇真文章里照片被剥掉后留下的整屏空洞就是它治的）。
@@ -386,7 +424,7 @@
     POSTS=rows;
     var evs=[],arts=[],news=[],pos=[];
     rows.forEach(function(p,i){
-      if(p.kind==='event')evs.push(evCard(p));
+      if(p.kind==='event')evs.push(evCard(p,i));
       else if(p.kind==='poster')pos.push(posterCard(p,i));
       else if(p.kind==='article')arts.push(artCard(p,i));
       else news.push(newsRow(p,i));});
@@ -396,7 +434,7 @@
     /* 海报替换文字活动卡（owner 08-07）：有海报就整节让位；一张都没有时旧卡照旧 ——
        别让「还没发第一张海报」的过渡期把官网顶部清空。海报点开走同一个阅读器。 */
     if(pos.length){el('evGrid').innerHTML=pos.join('');bind(el('evGrid'));}
-    else if(evs.length)el('evGrid').innerHTML=evs.join('');
+    else if(evs.length){el('evGrid').innerHTML=evs.join('');bind(el('evGrid'));}
     if(arts.length){el('artGrid').innerHTML=arts.join('');bind(el('artGrid'));}
     if(news.length){el('newsList').innerHTML=news.join('');bind(el('newsList'));}
     if(location.hash.indexOf('#p-')===0){

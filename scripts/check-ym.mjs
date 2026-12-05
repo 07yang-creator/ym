@@ -1477,10 +1477,19 @@ const pyBody = (code, sig) => {
   check(s, '海报分流 + 替换规则：有海报让位、零海报旧卡兜底、点开走同一个阅读器',
     s.includes("p.kind==='poster')pos.push(posterCard(p,i))")
     && /if\(pos\.length\)\{el\('evGrid'\)\.innerHTML=pos\.join\(''\);bind\(el\('evGrid'\)\);\}/.test(s)
-    && s.includes("else if(evs.length)el('evGrid').innerHTML=evs.join('')"));
+    && s.includes("else if(evs.length){el('evGrid').innerHTML=evs.join('');bind(el('evGrid'));}"));
   check(s, '海报卡面 src 过 safeUrl（库不是信任边界），没图退回文字卡',
     /posterCard[\s\S]{0,400}safeUrl\(m\[1\]\.replace\(\/&amp;\/g,'&'\),true\)/.test(s)
     && /if\(!src\)return artCard\(p,i\);/.test(s));
+  // owner 12-05：活动卡点了没反应。卡可点 → 阅读器里的活动详情（只有公开投影的几项）+ 同一期的文章
+  check(s, '活动卡可点：evCard 带 tap/data-i，非海报分支也 bind',
+    /function evCard\(p,i\)/.test(s) && s.includes(`'<div class="card ev tap'`)
+    && /else if\(evs\.length\)\{el\('evGrid'\)\.innerHTML=evs\.join\(''\);bind\(el\('evGrid'\)\);\}/.test(s));
+  check(s, '活动详情全走 textContent（库不是信任边界）+ 按「第X期」关联回顾',
+    /function evDetail\(p,body\)/.test(s) && s.includes('function periodKey')
+    && (() => { const c = stripComments(s), a = c.indexOf('function evDetail'), z = c.indexOf('function open(', a);
+                return a > 0 && z > a && !c.slice(a, z).includes('innerHTML'); })()
+    && /if\(p\.kind==='event'\)evDetail\(p,body\);/.test(s));
   check(s, '已登录只做显示：读 sb- 会话钥匙、名字走 textContent、两扇门都给',
     s.includes("localStorage.getItem('sb-kwbttcyrdwvjrnosmwjm-auth-token')")
     && s.includes('s.refresh_token&&s.user')
