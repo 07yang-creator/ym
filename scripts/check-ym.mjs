@@ -3643,6 +3643,12 @@ const pyBody = (code, sig) => {
       check(s, '换人闸③：没有 key 的旧设备，本机非空就当外人的（收进 jjym_orphan，不删）',
         g.includes("foreign=prev?prev!==SESSION.user.id:!!(STORE&&(STORE.events||[]).length)")
         && g.includes("localStorage.setItem('jjym_orphan',raw)"));
+      /* 12-09：隔离区里那份可能是「还没认领」的旧数据。换第二个账号登录时本机多半是空壳 ——
+         空壳不许覆盖它；两份都有内容时旧的挪到 jjym_orphan_prev。没有这道，帮另一位主办取回
+         数据的路上，任何人在她浏览器里多登一次，她的旧数据就永久没了。 */
+      check(s, '换人闸⑤：本机没内容就不写隔离区；两份都有内容旧的挪 jjym_orphan_prev',
+        /if\(raw&&raw\.length>60&&has\(raw\)\)\{/.test(g)
+        && /if\(prev&&prev!==raw&&has\(prev\)\)localStorage\.setItem\('jjym_orphan_prev',prev\)/.test(g));
       check(s, '换人闸④：重置本机 + 清内存缓存 + 掐掉防抖里那一推；直接 setItem 不走 save',
         g.includes('clearTimeout(_pushT)')
         && g.includes('STORE=seed()')
@@ -4816,25 +4822,27 @@ const pyBody = (code, sig) => {
     o.includes("const OLD_AUTH_KEY='sb-ugkopxmeqsbtjeimultz-auth-token'")
     && o.includes('function oldUser') && o.includes('function oldUserDone')
     && /ou\.email\.toLowerCase\(\)===String\(email/.test(o));
-  check(o, '老用户卡片可点（goBack → 回访表单）；新用户只是一段不可点的文字',
-    /ou\?`<button class="hintbar" onclick="goBack\(\)"/.test(o)
-    && /:`<div class="note9"[^`]*以前注册过的主办方/.test(o)
-    && o.includes('else if(S.authBack&&oldUser())'));
-  check(o, '「继续」先登录、对不上再开通；开通说已存在 = 密码不对，指去忘记密码',
-    /async function doReturn[\s\S]{0,900}signInWithPassword[\s\S]{0,900}invalid_credentials[\s\S]{0,400}sb\.auth\.signUp/.test(o)
-    && o.includes('已经重新开通过了，但密码不对'));
+  /* 12-10 旧库整体迁回新库：账号连同原密码都回来了 —— 墙上不许再出现「重新注册/重新开通」。
+     老用户（浏览器里还有旧库会话钥匙）仍给一张可点的卡片，文案改成「用原来的密码登录」；
+     新用户什么提示都没有。 */
+  check(o, '老用户卡片可点（goBack → 回访表单，原密码登录）；新用户没有任何提示；墙上无「重新注册」',
+    /ou\?`<button class="hintbar" onclick="goBack\(\)"/.test(o) && o.includes('点这里用原来的密码登录')
+    && /:'';\}\)\(\)\}/.test(o)
+    && !/重新注册一次|重新开通一次/.test(stripComments(o).slice(stripComments(o).indexOf('function authWall'), stripComments(o).indexOf('function authNewPw'))));
+  check(o, '「继续」只登录不开通：doReturn 里没有 signUp；密码不对指去忘记密码',
+    (() => { const c = stripComments(o), a = c.indexOf('async function doReturn'), z = c.indexOf('function authWall', a);
+             const f = c.slice(a, z);
+             return a > 0 && f.includes('signInWithPassword') && !f.includes('auth.signUp')
+               && f.includes('忘了就点下面「忘记密码了」重设'); })());
   const mw = read('ym/member/index.html');
   /* 12-05：成员也一样 —— 老成员点卡片直达「用新邀请码注册」，邮箱填好、光标在邀请码；
      新成员只看到一段不可点的文字。⚠ 不许再写「编号会接回」：ym_mint_code 按号段重新取号，
      编号一定是新的（V 号段已推到 3，新码从 V0004 起，不撞旧号）。 */
-  check(mw, '成员页回访：旧库钥匙识别 → 卡片直达注册（预填邮箱、聚焦邀请码）；新成员是不可点文字',
-    mw.includes("const OLD_AUTH_KEY='sb-ugkopxmeqsbtjeimultz-auth-token'")
-    && /function memBack\(\)\{const ou=memOldUser\(\);TAB='reg';MEMBACK=1;render\(\);/.test(mw)
-    && /const c=\$\('rc'\);if\(c\)c\.focus\(\)/.test(mw)
-    && mw.includes('${memNotice()}') && mw.includes('以前注册过的成员，请向主办方要一个新的邀请码'));
-  check(mw, '成员页不再承诺「编号会接回」；同一邮箱进门后删旧钥匙',
-    !mw.includes('编号和服务记录会自动接回') && mw.includes('编号会换成新的')
-    && mw.includes('memOldUserDone(email)') && mw.includes('if(!error)memOldUserDone(id)'));
+  /* 12-10 旧库迁回：旧库里从来没有成员账号（3 个成员码都没人用过），没人需要重新注册 ——
+     12-05 加的「回访老成员 → 用新邀请码重新注册」整段退役。 */
+  check(mw, '成员页没有任何「重新注册」提示，回访代码已退役',
+    !/memNotice|memBack|memOldUser|MEMBACK|OLD_AUTH_KEY/.test(mw)
+    && !mw.includes('重新注册') && !mw.includes('编号和服务记录会自动接回'));
 }
 
 // ---------- 官网访问计数（owner 08-07：管理 tab 看每天多少人来）----------

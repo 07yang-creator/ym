@@ -1,3 +1,32 @@
+# ym 交接 — 2026-12-10（旧库找回，整体迁进孵化器：网站回到 10 月底状态）
+
+**更正 12-05 的事故结论**：旧库 `ugkopxmeqsbtjeimultz`（项目 jjcanshflowdiary）**从未被删除**，是在 owner 的
+**第二个 Supabase 控制台账号**（iCloud 邮箱 + 密码登录，免费 org「Yano」）下因 7 天无访问被**暂停**。暂停通知全发
+iCloud，所以 Gmail 里一封没有；GitHub 账号的 CLI 清单里也看不到。Supabase 工单（SU-582694）的 AI 回信点破，
+owner 12-09 用 iCloud 邮箱找回密码、resume 成功。教训写进了 JJcashflow 仓 docs/INCUBATOR.md。
+
+**迁移（12-09 深夜，单事务，零差异）**：旧库 → 孵化器 kwbt…
+- 先备份三份（都在 owner 本机 ~/Documents/backups/，仓库外 chmod 700）：旧库完整 dump、旧库公开内容 + 36 图、
+  新库迁移前快照；新库另有 GitHub Artifact 异地副本。
+- 预检：两库 public + auth.users/identities **344 列逐列一致**；新库上回滚试跑 replica 模式删 auth / truncate；
+  逐场对比认领来的 8 场活动 + 140 条名册 → 旧库全包含（唯一差别是我 12-05 开的三场 publicOn，按「回到 10 月」不带）。
+- 执行：BEGIN → SET LOCAL session_replication_role=replica → 删 auth 各表 → TRUNCATE public 全部 31 表 →
+  pg_dump --data-only（auth.users, auth.identities, public.*）→ COMMIT。逐表核对 22 张有数据的表 **0 处不一致**：
+  10 账号 + 10 个原密码哈希、5 主办、30 场活动、名册 241、官网 11、成员码 3、JJcashflow profile/firm/client/event。
+- 图片：38 个对象按原路径传进新库 ym-public；9 篇文章 body_html 的图片地址 ugkop→kwbt（replica 模式，保留
+  10 月的 updated_at/published_at）；旧库地址 0 残留；官网 36 张正文图全部 200；删了 12-05 挂的 5 张临时图。
+- 访问记录：旧库 48 + 新库 12-05~12-09 的 3 条 → 51 天次。
+- 结果：官网 = 10 月底状态（海报墙 4 张、文章 5、新闻 1）；所有人用**原密码**登录。
+
+**页面跟着改（本次提交）**：登录墙不再有「重新注册/重新开通」—— 老用户（浏览器里还有旧库钥匙）卡片改成
+「点这里用原来的密码登录」，doReturn 只登录不开通（密码不对指去忘记密码）；新用户无提示。成员页的「回访老成员 →
+用新邀请码重新注册」整段退役（旧库从没有成员账号）。换人闸⑤（空壳不许覆盖未认领隔离区）一并上线。套件改 4 加 1 pin。
+
+**待办**：旧库留着当后备、让它自然暂停即可（别删，至少等一周确认无误）；owner 12-05 在新库注册的那个账号已随迁移
+消失，owner 和其他主办都用**原来的密码**登录（忘了走忘记密码）；还开着的旧会话请先退出再登录。
+
+---
+
 # ym 交接 — 2026-12-05 晚（认领三修 + 回访老用户一键进门）
 
 重建后的第一次认领（Mac Studio）暴露三个洞，连同 owner 要的「老用户点一下就进门」一起做完：

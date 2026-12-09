@@ -1870,7 +1870,20 @@ function ownerGate(){
        本地草稿都走 prev 匹配那条路，被下一个人一登录就无声清光，而云端一份都没有）。 */
     let kept=false;
     try{const raw=localStorage.getItem(LS_KEY);
-      if(raw&&raw.length>60){localStorage.setItem('jjym_orphan',raw);kept=true;}
+      /* 12-05 重建后补的一道（12-09，帮其他主办取回数据之前）：隔离区可能已经收着一份
+         **还没认领**的旧数据 —— 上一个人登录时收进来的。这时又换了一个账号登录，本机 STORE
+         多半已经是空壳；直接覆盖，就把那份还没认领的旧数据换成空壳，永久丢失（例：另一位主办
+         在自己设备上注册后、认领前，有人用别的账号在这台浏览器上登了一下）。所以：
+           · 本机这份**没有内容**（没有活动、名册也是空的）→ 根本不写，隔离区原样留着；
+           · 两份都有内容 → 原来那份先挪到 jjym_orphan_prev 留底，绝不静默丢弃。
+         （prev 只作人工取证的底，不会自动出现在认领横幅里 —— 两个前任在同一台设备上很少见。） */
+      const has=t=>{try{const d=JSON.parse(t||'null');
+        return !!d&&(((d.events||[]).some(e=>e&&!e.demo))||(((d.library||{}).resources||[]).length>0));}
+        catch(e){return false;}};
+      if(raw&&raw.length>60&&has(raw)){
+        const prev=localStorage.getItem('jjym_orphan');
+        if(prev&&prev!==raw&&has(prev))localStorage.setItem('jjym_orphan_prev',prev);
+        localStorage.setItem('jjym_orphan',raw);kept=true;}
     }catch(e){}
     /* ⚠ 收不下（配额满是真会发生的：Drive 没接线时附件按 data: 内联）也照样要清 ——
        安全不能取决于「存得下」。但那时**必须说**，否则正是「静默毁掉」。 */
@@ -2583,9 +2596,9 @@ function oldUserDone(email){
       localStorage.removeItem(OLD_AUTH_KEY);}catch(e){}
 }
 function goBack(){S.authBack=1;S.authTab='';render();const p=$('au_pw');if(p)p.focus();}
-/* 「继续」一个按钮做对的事：先试登录（在别的设备上已经重新开通过的人）；邮箱密码对不上，
-   再试开通（还没重新开通的人）。两种人都不用自己判断该点哪个按钮。
-   开通也说「已经开通过」= 账号在、密码不对 → 指去「忘记密码」。 */
+/* 回访老用户的「继续」（12-10 起）：旧库已整体迁进新库，账号连同**原密码**都回来了 ——
+   所以这里只登录，不再开通（12-05~12-09 那几天的「先登录、对不上再开通」已退役）。
+   对不上就是密码不对 → 指去「忘记密码」。 */
 async function doReturn(){
   if(_authBusy||!sb)return;
   const email=($('au_email').value||'').trim(),pw=$('au_pw').value||'';
@@ -2598,15 +2611,9 @@ async function doReturn(){
     if(!a.error){oldUserDone(email);S.auth=false;S.authBack=0;render();toast('欢迎回来 —— 正在载入你的数据…');return;}
     const m=a.error.message||'';
     if(/not confirmed/i.test(m)){toast('邮箱还没确认：请先点确认邮件里的链接，再回来点「继续」');return;}
-    if(!(a.error.code==='invalid_credentials'||/invalid login credentials/i.test(m))){toast('登录失败：'+m);return;}
-    const u=await sb.auth.signUp({email,password:pw,options:{emailRedirectTo:RESET_REDIRECT}});
-    const dup=(u.error&&/already registered|already been registered/i.test(u.error.message||''))
-      ||(!u.error&&u.data&&u.data.user&&Array.isArray(u.data.user.identities)&&u.data.user.identities.length===0);
-    if(dup){toast('这个邮箱已经重新开通过了，但密码不对 —— 点下面「忘记密码了」重设一下');return;}
-    if(u.error){toast('开通失败：'+u.error.message);return;}
-    if(u.data&&u.data.session){oldUserDone(email);S.auth=false;S.authBack=0;render();
-      toast('开通成功 —— 正在载入你的数据…');return;}
-    toast('确认邮件已发出：点信里的链接后回到这一页，用同样的邮箱和密码再点「继续」');
+    if(a.error.code==='invalid_credentials'||/invalid login credentials/i.test(m)){
+      toast('密码不对 —— 用的是原来的密码吗？忘了就点下面「忘记密码了」重设');return;}
+    toast('登录失败：'+m);
   }finally{_authBusy=false;}
 }
 function authWall(){
@@ -2628,9 +2635,8 @@ function authWall(){
         <span class="bk" style="color:var(--brass);cursor:pointer" onclick="S.authTab='';render()">← 回登录</span></div>`;
   else if(S.authBack&&oldUser())
     inner=`<div class="lbl" style="margin-bottom:6px">欢迎回来</div>
-      <p class="note9" style="margin:0 0 10px;line-height:1.9">系统升级后，账号要用同一个邮箱重新开通一次。
-        输入密码点「继续」就好 —— 已经在别的设备上开通过的会直接登录；还没有的，这一步就是开通
-        （可以沿用以前的密码）。进门后，这台设备上的旧活动会提示你一键取回。</p>
+      <p class="note9" style="margin:0 0 10px;line-height:1.9">系统 12 月迁到了新的服务器，账号和数据都完整保留。
+        输入<b>原来的密码</b>，点「继续」就好；忘了密码点下面「忘记密码了」。</p>
       <input id="au_email" type="email" placeholder="邮箱" style="margin-bottom:8px"
         value="${esc(S.authEmail||oldUser().email)}" oninput="S.authEmail=this.value">
       <input id="au_pw" type="password" placeholder="密码（至少 6 位）" style="margin-bottom:10px"
@@ -2642,10 +2648,9 @@ function authWall(){
   else
     inner=`${(()=>{const ou=oldUser();
       return ou?`<button class="hintbar" onclick="goBack()" style="margin-bottom:12px;text-align:left;width:100%;cursor:pointer;display:block">
-        <b>欢迎回来 · ${esc(ou.email)}</b><br>系统数据库 12 月升级了，你的账号要用同一个邮箱重新开通一次。
-        <b>点这里一步完成</b>${ou.n?` —— 这台设备上的 ${ou.n} 场活动，进门后一键取回`:''} →</button>`
-      :`<div class="note9" style="margin-bottom:12px;line-height:1.8">系统数据库于 2026 年 12 月升级 ——
-        以前注册过的主办方，请用原来的邮箱重新注册一次。</div>`;})()}
+        <b>欢迎回来 · ${esc(ou.email)}</b><br>系统 12 月迁到了新的服务器，账号和数据都完整保留。
+        <b>点这里用原来的密码登录</b> →</button>`
+      :'';})()}
       <div class="lbl" style="margin-bottom:10px">登录主办台</div>
       <input id="au_email" type="email" placeholder="邮箱" style="margin-bottom:8px"
         value="${esc(S.authEmail||'')}" oninput="S.authEmail=this.value">
