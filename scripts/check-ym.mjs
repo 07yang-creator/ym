@@ -2819,12 +2819,18 @@ const pyBody = (code, sig) => {
     /* ⚠ 顺序**先模型、后厂商**（2026-08-03 傍晚更正）：那天下午我写的是「换别的 Gemini
        模型没有意义，同一个项目同一本账」—— 当晚 owner 实测推翻了它：同一把密钥，
        Rakusalab 的 gemini-2.5-flash 正常，ym 的 flash-lite 回 429 prepayment credits
-       depleted。所以 429/402/403 也要接着试下一个模型，全军覆没了才轮到 Claude。 */
-    check(pa, 'parse: 429/402/403 tries the NEXT MODEL first, Claude only after all of them fail',
+       depleted。所以 429/402/403 也要接着试下一个模型，全军覆没了才轮到 Claude。
+       ⚠ 2026-12-26 owner：已经转到 Claude —— 有 ANTHROPIC_API_KEY 就**先问 Claude**，上面这条
+       顺序只在 Gemini 被问到时（备用，或 AI_PROVIDER=gemini）管用。行为本身由 JJcashflow 的
+       scripts/check-ai-order.py 真跑一遍，这里只看住开关还在。 */
+    check(pa, 'Claude is asked first when its key exists; AI_PROVIDER=gemini turns it round (parse + phrase)',
+      [pa, ph].every(f => /if has_c and not \(has_g and os\.environ\.get\("AI_PROVIDER", ""\)\.strip\(\)\.lower\(\) == "gemini"\):\s+return \("claude", CLAUDE_MODEL\)/.test(f)
+        && /if out\.pop\("_retry", None\) and fallback\(\):\s+second = call_gemini\(/.test(f)));
+    check(pa, 'parse: 429/402/403 tries the NEXT GEMINI MODEL before giving up on Gemini',
       /SOFT_FAIL = \(404, 429, 402, 403\)/.test(pa)
       && /if e\.code in SOFT_FAIL:[\s\S]{0,140}continue/.test(pa)
       && /所有候选模型都被拒了[\s\S]{0,120}"_retry": True/.test(pa)
-      && /if out\.get\("_retry"\):[\s\S]{0,200}ANTHROPIC_API_KEY[\s\S]{0,120}return call_claude/.test(pa)
+      && /if out\.get\("_retry"\):[\s\S]{0,200}ANTHROPIC_API_KEY[\s\S]{0,120}out = call_claude/.test(pa)
       // 内部标记不能漏进回给前端的 payload
       && /out\.pop\("_retry", None\)/.test(pa));
     // 下架的 2.0-* 去掉（Rakusalab 实测 404），能用的 2.5-flash 排在 lite 后面第一顺位
@@ -2856,7 +2862,7 @@ const pyBody = (code, sig) => {
       && /note": \(billing or last\)|note: \(billing or last\)/.test(ph.replace(/"/g,'"')));
     check(ph, 'phrase: same fall-over, and only ONE call_ai definition (the later one wins)',
       /"_retry": True/.test(ph)
-      && /if out\.get\("_retry"\):[\s\S]{0,200}ANTHROPIC_API_KEY[\s\S]{0,120}return call_claude/.test(ph)
+      && /if out\.get\("_retry"\):[\s\S]{0,200}ANTHROPIC_API_KEY[\s\S]{0,120}out = call_claude/.test(ph)
       && (ph.match(/^def call_ai\(/gm) || []).length === 1);
     /* 语音**没有**这条退路（Claude 不收音频）—— 所以唯一能做的是把话说到位：
        说清是账单、说清换同项目的密钥没用、说清去哪儿充。这是 08-03 owner 的真实弯路。 */
@@ -2866,10 +2872,13 @@ const pyBody = (code, sig) => {
     check(vo, 'voice only blames billing AFTER every candidate model was refused',
       /if e\.code in SOFT_FAIL:[\s\S]{0,140}continue/.test(vo)
       && /if billing:[\s\S]{0,900}每一个\*\*候选模型都被拒了/.test(vo)
-      /* ⚠ 这条只管**音频**那条路：Claude 不收音频。而浮动话筒现在发的是**文字**
-         （Web Speech 转写），判意图是纯文本任务，Claude 做得了 —— 哪天要给文字分支
-         加 Claude 退路，是允许的，改这条断言时把上面这句一起读了再动。 */
-      && !/call_claude/.test(stripComments(vo)));
+    );
+    /* 2026-12-26：**文字**那条（Web Speech 转写好的话）加了 Claude，而且排在前面 —— 判意图是纯文本
+       任务。**音频**仍然只交给 Gemini：claude_text 连音频参数都没有，想发也发不出去。 */
+    check(vo, 'voice: Claude gets words only, never audio; dictation audio stays on Gemini',
+      /def claude_text\(roster, said\):/.test(vo)
+      && !/audio_b64|inline_data/.test((vo.match(/def claude_text\([\s\S]*?\ndef call_gemini/) || ['audio_b64'])[0])
+      && /if said and roster\.get\("mode"\) != "dictate" and text_order\(\):/.test(vo));
     // 「环境变量改了」≠「跑着的函数换了钥匙」：指纹让 Redeploy 有没有生效一眼看得出来
     check(vo, 'every AI endpoint reports a key fingerprint (never the key itself)',
       [pa, vo, ph].every(f => /def key_fp\(name\)/.test(f)
